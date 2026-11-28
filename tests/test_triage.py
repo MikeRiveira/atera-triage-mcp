@@ -143,3 +143,60 @@ def test_sla_report_buckets_and_sorts():
     assert "close" in r["stale_waiting_on_user"][0]["suggestion"]
     assert r["by_site"][0] == {"site": "Store", "first_response_missed": 1, "stale": 2}
     assert triage.sla_report(tickets, NOW, stale_days=30)["summary"]["stale_waiting_on_it"] == 0
+
+
+def test_device_lookup_exact_match_first_with_alerts():
+    demo = DemoClient(now=NOW)
+    result = triage.device_lookup(demo.agents(), demo.alerts(), "svf-pc-04", NOW)
+    assert result["count"] == 1
+    device = result["devices"][0]
+    assert device["machine"] == "SVF-PC-04" and device["site"] == "Seaview Ford"
+    assert device["online"] is False and device["last_seen"] == "1 h ago"
+    assert [a["title"] for a in device["alerts"]] == ["Disk space below 5%"]
+
+
+def test_device_lookup_prefix_lists_offline_first():
+    demo = DemoClient(now=NOW)
+    result = triage.device_lookup(demo.agents(), demo.alerts(), "MPW-", NOW, limit=5)
+    assert result["count"] == 52
+    assert [d["machine"] for d in result["devices"][:3]] == ["MPW-PC-07", "MPW-PC-19", "MPW-PC-33"]
+    assert result["devices"][3]["last_seen"] == "online now"
+
+
+def test_device_lookup_ignores_archived_alerts_and_rejects_blank():
+    demo = DemoClient(now=NOW)
+    assert triage.device_lookup(demo.agents(), demo.alerts(), "MBK-PC-02", NOW)["devices"][0]["alerts"] == []
+    try:
+        triage.device_lookup([], [], "  ", NOW)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("blank query should fail")
+
+
+def test_weekly_summary_counts_and_highlights():
+    demo = DemoClient(now=NOW)
+    s = triage.weekly_summary(demo.tickets(), demo.agents(), demo.alerts(), NOW, days=7)
+    assert s["tickets"]["resolved"] == 1
+    assert s["tickets"]["resolved_by_technician"] == [{"technician": "Michael Riveira", "count": 1}]
+    assert s["tickets"]["created"] == 9  # #2022 is older than a week
+    assert s["tickets"]["net_change"] == 8
+    assert s["tickets"]["created_by_site"][0] == {"site": "Harbor Point Kia & Buick GMC", "count": 4}
+    assert s["highlights"][0] == "9 tickets opened and 1 resolved: the backlog grew by 8."
+    assert any(h.startswith("5 device(s) offline now, most at Maplewood Kia (3)") for h in s["highlights"])
+    assert s["devices"]["offline_now"] == 5
+    assert s["alerts"] == {"active": 3, "new_in_period": 3, "critical_active": 1}
+
+
+def test_weekly_summary_shorter_period_and_shrinking_backlog():
+    tickets = [
+        ticket(TicketID=1, TicketStatus="Closed", TicketCreatedDate=iso(60), TicketClosedDate=iso(5),
+               TechnicianFullName="Sam"),
+        ticket(TicketID=2, TicketStatus="Resolved", TicketCreatedDate=iso(70), TicketResolvedDate=iso(10)),
+        ticket(TicketID=3, TicketStatus="Resolved", TicketCreatedDate=iso(90), TicketResolvedDate=iso(80)),
+    ]
+    s = triage.weekly_summary(tickets, [], [], NOW, days=1)
+    assert s["tickets"]["created"] == 0 and s["tickets"]["resolved"] == 2
+    assert s["tickets"]["resolved_by_technician"] == [{"technician": "Sam", "count": 1},
+                                                      {"technician": "Unassigned", "count": 1}]
+    assert s["highlights"][0].endswith("the backlog shrank by 2.")

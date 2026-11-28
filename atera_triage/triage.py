@@ -253,6 +253,111 @@ def sla_report(tickets: list[dict[str, Any]], now: dt.datetime, stale_days: int 
     }
 
 
+def device_lookup(agents: list[dict[str, Any]], alerts: list[dict[str, Any]], query: str,
+                  now: dt.datetime, limit: int = 25) -> dict[str, Any]:
+    """Find devices whose machine name contains the query (case-insensitive), with online
+    status, last seen, OS, site and any active alerts on that machine. Exact name matches come
+    first, then offline machines, then by name."""
+    q = query.strip().lower()
+    if not q:
+        raise ValueError("query must contain part of a machine name, e.g. 'HPK-PC-31'")
+    by_machine: dict[str, list[dict[str, Any]]] = {}
+    for a in open_alerts(alerts):
+        by_machine.setdefault(str(a["machine"] or "").lower(), []).append(
+            {k: a[k] for k in ("alert_id", "severity", "title", "created")})
+    matches = [a for a in agents if q in str(a.get("MachineName") or "").lower()]
+    matches.sort(key=lambda a: (str(a.get("MachineName") or "").lower() != q, bool(a.get("Online")),
+                                str(a.get("MachineName") or "")))
+    rows = []
+    for a in matches[: max(1, min(limit, 100))]:
+        name = str(a.get("MachineName") or "?")
+        last = hours_since(a.get("LastSeen"), now)
+        rows.append({
+            "machine": name,
+            "site": a.get("CustomerName"),
+            "online": bool(a.get("Online")),
+            "last_seen": "online now" if a.get("Online") else (f"{_ago(last)} ago" if last is not None else "unknown"),
+            "os": a.get("OS") or a.get("OSType"),
+            "agent_id": a.get("AgentID"),
+            "alerts": by_machine.get(name.lower(), []),
+        })
+    return {"query": query, "count": len(matches), "devices": rows}
+
+
+CLOSED_STATUSES = {"Resolved", "Closed"}
+
+
+def weekly_summary(tickets: list[dict[str, Any]], agents: list[dict[str, Any]],
+                   alerts: list[dict[str, Any]], now: dt.datetime, days: int = 7) -> dict[str, Any]:
+    """What happened over the last `days` days, for a weekly team meeting or a note to the
+    owner: tickets created and resolved (overall, by site and by technician), whether the
+    backlog grew, SLA problems, devices offline now, new alerts, and plain-English highlights."""
+    start = now - dt.timedelta(days=days)
+
+    def in_period(value: Any) -> bool:
+        moment = parse_time(value)
+        return moment is not None and start <= moment <= now
+
+    created = [t for t in tickets if in_period(t.get("TicketCreatedDate"))]
+    resolved = [t for t in tickets if t.get("TicketStatus") in CLOSED_STATUSES
+                and in_period(t.get("TicketResolvedDate") or t.get("TicketClosedDate"))]
+
+    def count_by(rows: list[dict[str, Any]], key: str, label: str, empty: str) -> list[dict[str, Any]]:
+        counts: dict[str, int] = {}
+        for t in rows:
+            name = str(t.get(key) or "").strip() or empty
+            counts[name] = counts.get(name, 0) + 1
+        return [{label: k, "count": v} for k, v in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))]
+
+    queue = rank_queue(tickets, now)
+    sla = sla_report(tickets, now, stale_days=days)["summary"]
+    sites = site_health(agents, now)
+    active = open_alerts(alerts)
+    new_alerts = [a for a in active if in_period(a.get("created"))]
+    offline = sum(s["offline_count"] for s in sites)
+    created_by_site = count_by(created, "CustomerName", "site", "Unassigned")
+    net = len(created) - len(resolved)
+
+    highlights = []
+    if net > 0:
+        highlights.append(f"{len(created)} tickets opened and {len(resolved)} resolved: the backlog grew by {net}.")
+    elif net < 0:
+        highlights.append(f"{len(created)} tickets opened and {len(resolved)} resolved: the backlog shrank by {-net}.")
+    else:
+        highlights.append(f"{len(created)} tickets opened and {len(resolved)} resolved: the backlog held steady.")
+    if created_by_site:
+        top = created_by_site[0]
+        highlights.append(f"Busiest site: {top['site']} with {top['count']} new ticket(s).")
+    if sla["first_response_missed"]:
+        highlights.append(f"{sla['first_response_missed']} open ticket(s) missed the first-response SLA.")
+    stale = sla["stale_waiting_on_it"] + sla["stale_waiting_on_user"]
+    if stale:
+        highlights.append(f"{stale} ticket(s) have had no activity for {days}+ days.")
+    if offline:
+        worst = sites[0]
+        highlights.append(f"{offline} device(s) offline now, most at {worst['site']} ({worst['offline_count']}).")
+    critical = sum(a["severity"] == "Critical" for a in active)
+    if critical:
+        highlights.append(f"{critical} critical alert(s) still active.")
+
+    return {
+        "period": {"days": days, "from": start.strftime("%Y-%m-%dT%H:%M:%SZ"), "to": now.strftime("%Y-%m-%dT%H:%M:%SZ")},
+        "highlights": highlights,
+        "tickets": {
+            "created": len(created),
+            "resolved": len(resolved),
+            "net_change": net,
+            "open_now": len(queue),
+            "critical_now": sum(r.level == "critical" for r in queue),
+            "created_by_site": created_by_site,
+            "resolved_by_technician": count_by(resolved, "TechnicianFullName", "technician", "Unassigned"),
+        },
+        "sla": sla,
+        "devices": {"total": sum(s["devices"] for s in sites), "offline_now": offline},
+        "alerts": {"active": len(active), "new_in_period": len(new_alerts), "critical_active": critical},
+    }
+
+
 def brief(tickets: list[dict[str, Any]], agents: list[dict[str, Any]],
           alerts: list[dict[str, Any]], now: dt.datetime) -> dict[str, Any]:
     """A morning summary across the queue, devices and alerts."""

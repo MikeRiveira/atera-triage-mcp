@@ -39,7 +39,7 @@ class DemoClient:
         h = lambda hours: _iso(self.now - dt.timedelta(hours=hours))  # noqa: E731
 
         def ticket(tid, title, store, first, last, priority, created, user=None, tech=None,
-                   status="Open", due=None, comments=(), assignee=None):
+                   status="Open", due=None, comments=(), assignee=None, resolved=None):
             return {
                 "TicketID": tid, "TicketTitle": title, "TicketStatus": status, "TicketPriority": priority,
                 "TicketType": "Problem", "CustomerName": store, "EndUserID": f"{first}.{last}".lower(),
@@ -50,6 +50,7 @@ class DemoClient:
                 "LastTechnicianCommentTimestamp": h(tech) if tech is not None else None,
                 "FirstResponseDueDate": h(due) if due is not None else None,
                 "TechnicianFullName": assignee,
+                "TicketResolvedDate": h(resolved) if resolved is not None else None,
                 "_comments": list(comments),
             }
 
@@ -74,7 +75,7 @@ class DemoClient:
             ticket(2022, "Second monitor for the BDC desk", STORES[2], "Nina", "Patel", "Low", 260, user=250, tech=236,
                    assignee=JORDAN),
             ticket(2030, "Monitor flickering at F&I desk 2", STORES[1], "Joe", "Ramos", "Low", 120, tech=100, assignee=MICHAEL,
-                   status="Resolved"),
+                   status="Resolved", resolved=98),
         ]
 
         self._agents = []

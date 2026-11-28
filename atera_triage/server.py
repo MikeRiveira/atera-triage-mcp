@@ -35,7 +35,7 @@ TicketId = Annotated[int, Field(ge=1, description="The Atera ticket number, e.g.
 
 INSTRUCTIONS = f"""Help an IT manager triage their Atera help desk.
 Start with morning_brief or triage_queue, then drill into get_ticket, site_health, open_alerts,
-technician_workload or sla_report.
+technician_workload, sla_report, device_lookup or weekly_summary.
 Personal contact details are removed before you see them; don't ask for them.
 {UNTRUSTED_NOTE}
 Never change a ticket unless the user asked for that specific change."""
@@ -212,6 +212,35 @@ def build_server(client: Any = None, allow_writes: bool | None = None, now=None)
             for ticket in result[key]:
                 ticket["title"] = fence(ticket["title"])
         result["note"] = UNTRUSTED_NOTE
+        return result
+
+    @server.tool(title="Device lookup", annotations=READ_ONLY)
+    @_friendly
+    def device_lookup(
+        query: Annotated[str, Field(min_length=2, max_length=64, description="All or part of a machine name, "
+                                    "case-insensitive, e.g. 'HPK-PC-31' or 'SVF-'.")],
+        limit: Annotated[int, Field(ge=1, le=100, description="Most devices to return, 1 to 100.")] = 25,
+    ) -> dict:
+        """Look up devices by machine name: whether each is online, when it was last seen, its OS,
+        its site and any active alerts on it. Use this for "is HPK-PC-31 online?", "what's wrong
+        with the F&I PC?" when the user gives a machine name, or to list one store's machines by
+        name prefix. Exact matches come first, then offline machines. Returns the total number of
+        matches and the devices."""
+        return triage.device_lookup(client.agents(), client.alerts(), query, clock(), limit)
+
+    @server.tool(title="Weekly summary", annotations=READ_ONLY)
+    @_friendly
+    def weekly_summary(
+        days: Annotated[int, Field(ge=1, le=31, description="How many days back to summarize, 1 to 31. "
+                                   "7 for a weekly review.")] = 7,
+    ) -> dict:
+        """A look back over the last `days` days for a team meeting or a note to the owner:
+        tickets opened and resolved (and whether the backlog grew), new tickets by site, tickets
+        resolved by technician, SLA problems, devices offline now, and active and new alerts,
+        plus a few plain-English highlights to open with. Use this for "how did last week go?"
+        or "write me a weekly IT update"."""
+        result = triage.weekly_summary(client.tickets(), client.agents(), client.alerts(), clock(), days)
+        result["demo_mode"] = demo
         return result
 
     if allow_writes:

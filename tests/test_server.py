@@ -29,7 +29,7 @@ def tool_names(server):
 def test_read_only_by_default():
     server, _ = make()
     assert tool_names(server) == {"morning_brief", "triage_queue", "get_ticket", "site_health", "open_alerts",
-                                 "technician_workload", "sla_report"}
+                                 "technician_workload", "sla_report", "device_lookup", "weekly_summary"}
     assert all(t.annotations.read_only_hint for t in asyncio.run(server.list_tools()))
 
 
@@ -120,3 +120,19 @@ def test_sla_report_on_demo_data():
     assert r["first_response_missed"][0]["title"].startswith("<ticket_text>")
     assert call(make()[0], "sla_report", {"site": "seaview"})["summary"] == {
         "first_response_missed": 0, "stale_waiting_on_it": 0, "stale_waiting_on_user": 0}
+
+
+def test_device_lookup_tool():
+    server, _ = make()
+    result = call(server, "device_lookup", {"query": "RVN-PC-12"})
+    assert result["devices"][0]["online"] is False
+    assert result["devices"][0]["alerts"][0]["title"] == "Machine offline over 24 hours"
+
+
+def test_weekly_summary_tool():
+    server, _ = make()
+    result = call(server, "weekly_summary", {})
+    assert result["period"]["days"] == 7 and result["demo_mode"] is True
+    assert result["highlights"]
+    with pytest.raises(Exception):
+        asyncio.run(server.call_tool("weekly_summary", {"days": 90}))
