@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "atera-triage-mcp"
-version = "0.3.0"
+version = "0.4.0"
 description = "An MCP server that helps AI agents triage an Atera help desk: ranked queue, site health, alerts and a morning brief, with privacy and safety built in."
 readme = "README.md"
 license = { text = "MIT" }

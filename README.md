@@ -42,6 +42,8 @@ This server is built for **triage**, the first job of every help desk morning:
 | `open_alerts` | Active alerts, most severe and newest first |
 | `technician_workload` | Open tickets per technician, their oldest ticket, who's overloaded, and what's unassigned |
 | `sla_report` | Weekly SLA check: tickets that missed first response (and by how much), tickets gone stale on IT, and tickets waiting on the user long enough to follow up or close |
+| `device_lookup` | Find a machine by name (or a store's name prefix): online or not, last seen, OS, site and its active alerts |
+| `weekly_summary` | A look back over the last week (or up to 31 days): tickets opened vs resolved, busiest site, who resolved what, SLA problems, offline devices and new alerts, with plain-English highlights |
 | `set_ticket_status` | Change a ticket's status. **Only exists when writes are enabled** |
 
 ### How tickets are ranked
@@ -125,6 +127,8 @@ appears in errors or tool output. An Atera API key has full account access, so k
 - "Are there any critical alerts?"
 - "Who on the team is overloaded, and who should take the unassigned ticket?"
 - "What's overdue or gone stale this week, by store?"
+- "Is SVF-PC-04 online, and does it have any alerts?"
+- "Write me a weekly IT update for the owners."
 - With writes on: "Mark ticket 2045 as pending."
 
 ## Safety
