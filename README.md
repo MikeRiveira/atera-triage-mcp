@@ -41,6 +41,7 @@ This server is built for **triage**, the first job of every help desk morning:
 | `site_health` | Devices per site: how many are online, which are offline and since when |
 | `open_alerts` | Active alerts, most severe and newest first |
 | `technician_workload` | Open tickets per technician, their oldest ticket, who's overloaded, and what's unassigned |
+| `sla_report` | Weekly SLA check: tickets that missed first response (and by how much), tickets gone stale on IT, and tickets waiting on the user long enough to follow up or close |
 | `set_ticket_status` | Change a ticket's status. **Only exists when writes are enabled** |
 
 ### How tickets are ranked
@@ -65,7 +66,7 @@ covered by tests.
 ## Try it in two minutes (demo mode)
 
 With no API key, the server runs on a fictional five-store dealership group: 302 devices, a handful of
-offline machines, a duplicate new-hire ticket, an overdue termination ticket, and one ticket that tries a
+offline machines, a duplicate new-hire ticket, an overdue termination ticket, a stale ticket waiting on the user, and one ticket that tries a
 prompt injection. Nothing touches a real system.
 
 1. Install [uv](https://docs.astral.sh/uv/).
@@ -123,6 +124,7 @@ appears in errors or tool output. An Atera API key has full account access, so k
 - "Summarize ticket 2043 and draft a reply I can send."
 - "Are there any critical alerts?"
 - "Who on the team is overloaded, and who should take the unassigned ticket?"
+- "What's overdue or gone stale this week, by store?"
 - With writes on: "Mark ticket 2045 as pending."
 
 ## Safety

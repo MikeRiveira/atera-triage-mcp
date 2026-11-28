@@ -29,7 +29,7 @@ def tool_names(server):
 def test_read_only_by_default():
     server, _ = make()
     assert tool_names(server) == {"morning_brief", "triage_queue", "get_ticket", "site_health", "open_alerts",
-                                 "technician_workload"}
+                                 "technician_workload", "sla_report"}
     assert all(t.annotations.read_only_hint for t in asyncio.run(server.list_tools()))
 
 
@@ -111,3 +111,12 @@ def test_technician_workload():
     assert busiest["technician"] == "Jordan Reyes" and busiest["overloaded"]
     assert busiest["oldest"]["title"].startswith("<ticket_text>")
     assert [t["ticket_id"] for t in w["unassigned"]["tickets"]] == [2043]
+
+
+def test_sla_report_on_demo_data():
+    r = call(make()[0], "sla_report")
+    assert [t["ticket_id"] for t in r["first_response_missed"]] == [2043]
+    assert [t["ticket_id"] for t in r["stale_waiting_on_user"]] == [2022]
+    assert r["first_response_missed"][0]["title"].startswith("<ticket_text>")
+    assert call(make()[0], "sla_report", {"site": "seaview"})["summary"] == {
+        "first_response_missed": 0, "stale_waiting_on_it": 0, "stale_waiting_on_user": 0}

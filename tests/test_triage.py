@@ -99,7 +99,7 @@ def test_open_alerts_drops_archived_and_sorts():
 def test_brief_on_demo_data():
     demo = DemoClient(now=NOW)
     b = triage.brief(demo.tickets(), demo.agents(), demo.alerts(), NOW)
-    assert b["tickets"]["open"] == 7  # 9 tickets, minus one resolved and one duplicate
+    assert b["tickets"]["open"] == 8  # 10 tickets, minus one resolved and one duplicate
     assert b["tickets"]["top"][0]["ticket_id"] == 2043
     assert b["devices"] == {"total": 302, "offline": 5, "worst_site": "Maplewood Kia"}
     assert b["alerts"] == {"critical": 1, "warning": 2}
@@ -118,3 +118,28 @@ def test_workload_flags_overload_and_lists_unassigned():
     assert (ben["open"], ben["overloaded"]) == (1, False)
     assert w["team_average_open"] == 2.5
     assert w["unassigned"]["count"] == 1
+
+
+def test_sla_report_buckets_and_sorts():
+    tickets = [
+        ticket(TicketID=1, FirstResponseDueDate=iso(5), TicketCreatedDate=iso(9)),             # missed by 5 h
+        ticket(TicketID=2, FirstResponseDueDate=iso(30), TicketCreatedDate=iso(40),
+               CustomerName="Other"),                                                          # missed by 30 h
+        ticket(TicketID=3, TicketCreatedDate=iso(300), LastTechnicianCommentTimestamp=iso(250),
+               LastEndUserCommentTimestamp=iso(200), TechnicianFullName="Ana"),                # stale on IT
+        ticket(TicketID=4, TicketCreatedDate=iso(400), LastTechnicianCommentTimestamp=iso(190),
+               LastEndUserCommentTimestamp=iso(380)),                                          # stale on user
+        ticket(TicketID=5, TicketCreatedDate=iso(400), LastTechnicianCommentTimestamp=iso(20)),  # recent, fine
+        ticket(TicketID=6, TicketCreatedDate=iso(400), TicketStatus="Closed"),                 # closed, ignored
+        ticket(TicketID=7, FirstResponseDueDate=iso(5), LastTechnicianCommentTimestamp=iso(1)),  # replied, not missed
+    ]
+    r = triage.sla_report(tickets, NOW, stale_days=7)
+    assert r["summary"] == {"first_response_missed": 2, "stale_waiting_on_it": 1, "stale_waiting_on_user": 1}
+    assert [t["ticket_id"] for t in r["first_response_missed"]] == [2, 1]
+    assert r["first_response_missed"][0]["overdue_by"] == "30 h"
+    stale = r["stale_waiting_on_it"][0]
+    assert (stale["ticket_id"], stale["technician"], stale["last_activity"]) == (3, "Ana", "8 days ago")
+    assert r["stale_waiting_on_user"][0]["ticket_id"] == 4
+    assert "close" in r["stale_waiting_on_user"][0]["suggestion"]
+    assert r["by_site"][0] == {"site": "Store", "first_response_missed": 1, "stale": 2}
+    assert triage.sla_report(tickets, NOW, stale_days=30)["summary"]["stale_waiting_on_it"] == 0

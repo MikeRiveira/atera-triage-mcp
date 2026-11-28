@@ -201,6 +201,58 @@ def workload(tickets: list[dict[str, Any]], now: dt.datetime) -> dict[str, Any]:
             "unassigned": {"count": len(unassigned), "tickets": unassigned}}
 
 
+def sla_report(tickets: list[dict[str, Any]], now: dt.datetime, stale_days: int = 7) -> dict[str, Any]:
+    """SLA and stale-ticket report for a weekly review. Three lists:
+
+    - first_response_missed: no IT reply yet and the first-response due date has passed
+    - stale_waiting_on_it: the ball is with IT and nothing has happened for stale_days or more
+    - stale_waiting_on_user: IT replied last over stale_days ago, so follow up or close it
+
+    Duplicates are folded the same way as the queue. Each list is oldest first, and by_site
+    counts problems per store so a slipping site stands out."""
+    by_id = {int(t.get("TicketID", 0)): t for t in tickets}
+    stale_h = stale_days * 24
+    missed, stale_it, stale_user = [], [], []
+    sites: dict[str, dict[str, Any]] = {}
+    for r in rank_queue(tickets, now):
+        t = by_id[r.ticket_id]
+        stamps = [hours_since(t.get(k), now) for k in
+                  ("TicketCreatedDate", "LastEndUserCommentTimestamp", "LastTechnicianCommentTimestamp")]
+        idle_h = min((h for h in stamps if h is not None), default=0.0)
+        row = {"ticket_id": r.ticket_id, "title": r.title, "site": r.site,
+               "technician": str(t.get("TechnicianFullName") or "") or None,
+               "_hours": idle_h}
+        site = sites.setdefault(r.site, {"site": r.site, "first_response_missed": 0, "stale": 0})
+        due = parse_time(t.get("FirstResponseDueDate"))
+        if due and not t.get("LastTechnicianCommentTimestamp") and now > due:
+            overdue_h = (now - due).total_seconds() / 3600
+            missed.append(row | {"overdue_by": _ago(overdue_h), "_hours": overdue_h})
+            site["first_response_missed"] += 1
+        if idle_h >= stale_h:
+            entry = row | {"last_activity": f"{_ago(idle_h)} ago"}
+            if r.level == "waiting_on_user":
+                stale_user.append(entry | {"suggestion": "follow up with the user or close the ticket"})
+            else:
+                stale_it.append(entry)
+            site["stale"] += 1
+
+    def finish(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        rows.sort(key=lambda x: (-x["_hours"], x["ticket_id"]))
+        return [{k: v for k, v in x.items() if k != "_hours"} for x in rows]
+
+    site_rows = [s for s in sites.values() if s["first_response_missed"] or s["stale"]]
+    site_rows.sort(key=lambda s: (-(s["first_response_missed"] + s["stale"]), s["site"]))
+    return {
+        "stale_days": stale_days,
+        "summary": {"first_response_missed": len(missed), "stale_waiting_on_it": len(stale_it),
+                    "stale_waiting_on_user": len(stale_user)},
+        "first_response_missed": finish(missed),
+        "stale_waiting_on_it": finish(stale_it),
+        "stale_waiting_on_user": finish(stale_user),
+        "by_site": site_rows,
+    }
+
+
 def brief(tickets: list[dict[str, Any]], agents: list[dict[str, Any]],
           alerts: list[dict[str, Any]], now: dt.datetime) -> dict[str, Any]:
     """A morning summary across the queue, devices and alerts."""

@@ -34,8 +34,8 @@ SiteFilter = Annotated[str | None, Field(
 TicketId = Annotated[int, Field(ge=1, description="The Atera ticket number, e.g. 2043.")]
 
 INSTRUCTIONS = f"""Help an IT manager triage their Atera help desk.
-Start with morning_brief or triage_queue, then drill into get_ticket, site_health, open_alerts
-or technician_workload.
+Start with morning_brief or triage_queue, then drill into get_ticket, site_health, open_alerts,
+technician_workload or sla_report.
 Personal contact details are removed before you see them; don't ask for them.
 {UNTRUSTED_NOTE}
 Never change a ticket unless the user asked for that specific change."""
@@ -189,6 +189,28 @@ def build_server(client: Any = None, allow_writes: bool | None = None, now=None)
                 tech["oldest"]["title"] = fence(tech["oldest"]["title"])
         for ticket in result["unassigned"]["tickets"]:
             ticket["title"] = fence(ticket["title"])
+        result["note"] = UNTRUSTED_NOTE
+        return result
+
+    @server.tool(title="SLA and stale tickets", annotations=READ_ONLY)
+    @_friendly
+    def sla_report(
+        stale_days: Annotated[int, Field(ge=1, le=90, description="A ticket with no activity for this many "
+                                         "days or more counts as stale, 1 to 90.")] = 7,
+        site: SiteFilter = None,
+    ) -> dict:
+        """Weekly review of what is slipping: open tickets that missed their first-response SLA
+        (with how overdue), tickets waiting on IT with no activity for stale_days or more, and
+        tickets where IT replied last over stale_days ago and should be followed up or closed.
+        Each list is oldest first with site and technician, and by_site counts problems per store.
+        Use this for "what's overdue?", "what's gone stale?" or a weekly SLA check."""
+        tickets = client.tickets()
+        if site:
+            tickets = [t for t in tickets if site.lower() in str(t.get("CustomerName") or "Unassigned").lower()]
+        result = triage.sla_report(tickets, clock(), stale_days)
+        for key in ("first_response_missed", "stale_waiting_on_it", "stale_waiting_on_user"):
+            for ticket in result[key]:
+                ticket["title"] = fence(ticket["title"])
         result["note"] = UNTRUSTED_NOTE
         return result
 
