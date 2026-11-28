@@ -71,6 +71,8 @@ class DemoClient:
             ticket(2038, "Termination: Casey Morgan, Ridgeview", STORES[1], "HR", "Team", "High", 40, user=30, tech=38, assignee=JORDAN,
                    comments=[("HR Team", 30, False, "Last day was yesterday. Please remove all access today.")]),
             ticket(2051, "Wi-Fi drops in the customer lounge", STORES[2], "Tasha", "Green", "Medium", 6, tech=5, assignee=SAM),
+            ticket(2022, "Second monitor for the BDC desk", STORES[2], "Nina", "Patel", "Low", 260, user=250, tech=236,
+                   assignee=JORDAN),
             ticket(2030, "Monitor flickering at F&I desk 2", STORES[1], "Joe", "Ramos", "Low", 120, tech=100, assignee=MICHAEL,
                    status="Resolved"),
         ]
