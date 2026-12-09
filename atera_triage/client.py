@@ -32,6 +32,8 @@ def urllib_transport(method: str, url: str, headers: dict[str, str], body: bytes
             return response.status, response.read()
     except urllib.error.HTTPError as e:
         return e.code, e.read()
+    except (urllib.error.URLError, OSError) as e:
+        raise AteraError(f"Couldn't reach Atera: {getattr(e, 'reason', e)}") from e
 
 
 class AteraClient:
@@ -64,14 +66,19 @@ class AteraClient:
             raise AteraError("Atera rejected the API key (401). Check ATERA_API_KEY.")
         if status >= 400:
             raise AteraError(f"Atera returned HTTP {status} for {method} {path}")
-        return json.loads(raw) if raw else None
+        try:
+            return json.loads(raw) if raw else None
+        except ValueError as e:
+            raise AteraError(f"Atera sent a response that isn't JSON for {method} {path}") from e
 
     def _list(self, path: str, **params: Any) -> list[dict[str, Any]]:
         items: list[dict[str, Any]] = []
         for page in range(1, MAX_PAGES + 1):
             data = self._request("GET", path, {**params, "page": page, "itemsInPage": PAGE_SIZE})
-            items.extend(data.get("items", []))
-            if page >= data.get("totalPages", 1):
+            if not isinstance(data, dict):
+                break
+            items.extend(data.get("items") or [])
+            if page >= (data.get("totalPages") or 1):
                 break
         return items
 

@@ -136,3 +136,12 @@ def test_weekly_summary_tool():
     assert result["highlights"]
     with pytest.raises(Exception):
         asyncio.run(server.call_tool("weekly_summary", {"days": 90}))
+
+
+def test_get_ticket_fetches_the_ticket_once():
+    server, demo = make()
+    calls = []
+    original = demo.ticket
+    demo.ticket = lambda tid: calls.append(tid) or original(tid)
+    call(server, "get_ticket", {"ticket_id": 2043})
+    assert calls == [2043]
