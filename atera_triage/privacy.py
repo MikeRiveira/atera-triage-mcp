@@ -36,9 +36,16 @@ def redact_text(text: str) -> str:
     return text
 
 
+# Any opening or closing ticket_text tag, in any case and with stray spaces or attributes.
+_FENCE_TAG = re.compile(r"<(\s*/?\s*ticket_text\b)", re.IGNORECASE)
+
+
 def fence(text: str) -> str:
-    """Redact and wrap user-written text so the model can tell it apart from instructions."""
-    cleaned = redact_text(text).replace("<ticket_text>", "").replace("</ticket_text>", "")
+    """Redact and wrap user-written text so the model can tell it apart from instructions.
+
+    Tag look-alikes are neutralised by escaping their "<" rather than deleting them, so text
+    such as "</ticket_text</ticket_text>>" can't reassemble a real closing tag."""
+    cleaned = _FENCE_TAG.sub(r"&lt;\1", redact_text(text))
     return f"<ticket_text>{cleaned}</ticket_text>"
 
 
